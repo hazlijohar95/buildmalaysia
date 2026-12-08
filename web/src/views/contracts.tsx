@@ -47,7 +47,8 @@ export default async function contractsPage({ searchParams }: RouteContext): Pro
       title: "Government contracts",
       description:
         "Search every tender, quotation and direct negotiation result the federal government has published on MyProcurement: what was bought, who won it, and for how much.",
-      noindex: filters.page > 1,
+      // A search is noindexed and its links nofollowed: each search text would otherwise be a page of its own.
+      noindex: filters.page > 1 || Boolean(filters.q),
     },
     body: (
       <>
@@ -294,6 +295,7 @@ function ContractRow({ contract: c, filters }: { contract: Contract; filters: Co
                 <li key={a.ordinal} className="flex flex-wrap justify-between gap-x-6">
                   <a
                     href={supplierHref(a.supplier) ?? contractsHref(filters, { q: a.supplier })}
+                    rel={supplierHref(a.supplier) ? undefined : "nofollow"}
                     title={`Everything ${supplier} has won`}
                     className="font-medium text-foreground"
                   >

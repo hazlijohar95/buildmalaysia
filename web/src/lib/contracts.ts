@@ -202,10 +202,14 @@ function where(f: ContractFilters) {
     ${f.ministry ? sql`and n.ministry in ${sql(ministrySpellings(f.ministry))}` : sql``}
     ${f.year ? sql`and n.dated >= make_date(${f.year}::int, 1, 1) and n.dated < make_date(${f.year}::int + 1, 1, 1)` : sql``}
     ${
+      // A union, not one OR with an EXISTS: Postgres can't combine trigram indexes across a correlated subquery, so
+      // the OR read every notice. Each branch here uses its own indexes (migration 20261208000000).
       pattern
-        ? sql`and (n.title ilike ${pattern} or n.agency ilike ${pattern} or n.reference ilike ${pattern}
-             or exists (select 1 from procurement_award s
-                        where s.kind = n.kind and s.notice_id = n.id and s.supplier ilike ${pattern}))`
+        ? sql`and (n.kind, n.id) in (
+               select m.kind, m.id from procurement_notice m
+               where m.title ilike ${pattern} or m.agency ilike ${pattern} or m.reference ilike ${pattern}
+               union
+               select s.kind, s.notice_id from procurement_award s where s.supplier ilike ${pattern})`
         : sql``
     }
   `;
