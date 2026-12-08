@@ -66,6 +66,7 @@ export default async function supplierPage({ params }: RouteContext): Promise<Pa
         <p className="mt-6">
           <a
             href={contractsHref(none, { q: names[0] })}
+            rel="nofollow"
             className={cn(
               kicker,
               "tap inline-flex min-h-12 items-center border-2 border-foreground px-5 no-underline text-foreground hover:bg-foreground hover:text-background",
@@ -164,6 +165,7 @@ async function SupplierRecordSections({ slug }: { slug: string }) {
                 key: m.ministry,
                 name: ministryLabel(m.ministry) ?? "Ministry not stated",
                 href: contractsHref(none, { ministry: m.ministry, q: s.names[0] }),
+                rel: "nofollow",
                 amount_sen: m.value,
                 note: `${m.contracts.toLocaleString("en-MY")} contracts`,
               }))}

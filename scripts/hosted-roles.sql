@@ -8,6 +8,9 @@
 select format('create role web_reader login password %L', :'web_password')
 where not exists (select from pg_roles where rolname = 'web_reader') \gexec
 alter role web_reader password :'web_password';
+-- A query a visitor gave up on would otherwise hold a Hyperdrive connection until
+-- it finished (see migration 20261208000000_contract_search_limits.sql).
+alter role web_reader set statement_timeout = '10s';
 
 grant usage on schema public to web_reader;
 grant select on all tables in schema public to web_reader;

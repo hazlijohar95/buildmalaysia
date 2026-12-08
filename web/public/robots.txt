@@ -1,0 +1,10 @@
+# Served as a static file, ahead of EmDash's generated robots.txt.
+User-agent: *
+Disallow: /_emdash/
+# Every distinct search text is a fresh database query, and the listings link
+# each unmatched supplier to a search for it, so following them never ends.
+# Everything a search finds is linked from a page without one.
+Disallow: /*?q=
+Disallow: /*&q=
+
+Sitemap: https://buildmalaysia.com/sitemap.xml

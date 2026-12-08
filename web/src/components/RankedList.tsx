@@ -7,6 +7,7 @@ export interface RankedItem {
   key: string;
   name: string;
   href?: string | null;
+  rel?: string;
   amount_sen: Sen;
   note?: string | null; // a gloss or share shown under the name
 }
@@ -37,7 +38,12 @@ export default function RankedList({ items, className }: { items: RankedItem[]; 
             <span className={cn(kicker, "text-charcoal-600")}>{String(i + 1).padStart(2, "0")}</span>
             <span className="min-w-0">
               {item.href ? (
-                <a href={item.href} lang="ms" className="font-medium text-foreground no-underline hover:underline">
+                <a
+                  href={item.href}
+                  rel={item.rel}
+                  lang="ms"
+                  className="font-medium text-foreground no-underline hover:underline"
+                >
                   {item.name}
                 </a>
               ) : (
