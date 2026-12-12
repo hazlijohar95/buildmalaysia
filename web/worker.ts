@@ -28,6 +28,7 @@ const CACHEABLE_TYPES = [
   "text/markdown",
   "text/plain",
   "text/csv",
+  "application/json",
   "image/",
   "application/atom+xml",
   "application/pdf",
@@ -119,7 +120,8 @@ async function render(request: Request, env: Env, ctx: ExecutionContext): Promis
   return new Response(body, rendered);
 }
 
-// Pages, generated images, CSV downloads, the brand files, /llms.txt and the feed, which change only on a reload or a deploy.
+// Pages, generated images, CSV downloads, the API's answers, the brand files, /llms.txt and the feed, which change only
+// on a reload or a deploy.
 function isStorable(rendered: Response): boolean {
   const type = rendered.headers.get("content-type") ?? "";
   const cacheable = CACHEABLE_TYPES.some((prefix) => type.startsWith(prefix));

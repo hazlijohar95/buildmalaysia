@@ -62,6 +62,8 @@ export async function getFederalSpending(year: number): Promise<FederalSpending 
 /** One row per body: its supply vote (B.nn) and development vote (P.nn), as printed that year. */
 export interface MinistrySpending {
   body_id: string;
+  /** The body's own name, which its page shows; name_ms is the vote's name as printed that year. */
+  body_name_ms: string;
   name_ms: string;
   operating_vote_code: string | null;
   operating_actual_sen: Sen | null;
@@ -72,6 +74,7 @@ export interface MinistrySpending {
 
 interface RawMinistrySpending {
   body_id: string;
+  body_name_ms: string;
   name_ms: string;
   operating_vote_code: string | null;
   operating_actual_sen: string | null;
@@ -82,7 +85,7 @@ interface RawMinistrySpending {
 
 export async function getMinistrySpending(year: number): Promise<MinistrySpending[]> {
   const rows = await sql<RawMinistrySpending[]>`
-    select body_id, name_ms, operating_vote_code, operating_actual_sen,
+    select body_id, body_name_ms, name_ms, operating_vote_code, operating_actual_sen,
            development_vote_code, development_actual_sen, actual_sen
     from ministry_spending
     where fiscal_year = ${year}
