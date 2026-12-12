@@ -65,6 +65,10 @@ data.gov.my's open API (CC BY 4.0, the only openly licensed source loaded): annu
 - `bill`, `bill_house`, `act`, `bill_snapshot`: one row per bill number, one per house that lists it (status, readings, passage, select committee, presenters and PDF as printed), one per Act on Laws of Malaysia, and the snapshot. `bill.act_no` is the bill's Act, with `act_link` `title` or `file`. `bill_progress` (view) gives each bill one `stage`: `enacted`, `passed`, `passed_dewan_rakyat`, `dewan_rakyat`, `committee`, `withdrawn` or `defeated`.
 - `state`, `state_statement`, `state_line`, `state_printed_total`, `state_gap`: the 13 states (seeded by the migration), one row per loaded statement, one per revenue item or operating vote with its original, revised and actual amounts in sen, every total the two notes print, and the states and years not loaded. `state_reconciliation` (view) recomputes each printed total from the rows, adding or taking off the transfer to the state's Development Fund where the total's `scope` says the note prints it so; `matches` must be true for every row except a registered `StateMisprint`.
 
+## Public API
+
+`/api/v1` serves the figures as JSON and `/mcp` offers the same endpoints as Model Context Protocol tools (Streamable HTTP, stateless, read-only); `/developers` documents both. Every endpoint is declared once in `web/src/lib/api/endpoints.ts`, with its parameters as `ParamSpec`s (`web/src/lib/api/params.ts`): the REST route, the MCP tool's input schema and the `/developers` page are all read from that declaration, and a parameter not declared is refused with a 400, never ignored. Endpoints call the same queries as the pages. Amounts go out as exact ringgit decimal strings (`_rm`), and every figure carries a `source` with its PDF, `pdf_page`, `book_page` and a `#page=` link. To add an endpoint, add it to `ENDPOINTS` with an `example` that `web/src/__tests__/api.test.ts` checks routes back to it. `worker.ts` caches a 200 for an hour like a page; errors are `no-store`. `web/src/__tests__/api-db.test.ts` runs the endpoints against a loaded database when `DATABASE_URL` is set.
+
 ## Local development
 
 ```bash

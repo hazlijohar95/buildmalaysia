@@ -63,6 +63,11 @@ export function renderLlmsTxt(nav: SiteNav, docs: readonly SourceDocument[], sit
       label: "Download data",
       note: "Every figure as CSV, with its source page and URL in every row",
     }),
+    link({
+      href: "/developers",
+      label: "API and MCP server",
+      note: "The figures as JSON under /api/v1, and the same endpoints as MCP tools at /mcp",
+    }),
     `- [Source documents feed](${new URL(FEED_PATH, site).href}): Atom, one entry per document as it is loaded`,
     "",
     "## Optional",

@@ -1,6 +1,9 @@
 # Served as a static file, ahead of EmDash's generated robots.txt.
 User-agent: *
 Disallow: /_emdash/
+# The API and MCP server answer programs; /developers is the page for people.
+Disallow: /api/
+Disallow: /mcp
 # Every distinct search text is a fresh database query, and the listings link
 # each unmatched supplier to a search for it, so following them never ends.
 # Everything a search finds is linked from a page without one.

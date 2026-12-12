@@ -39,6 +39,7 @@ export default function Footer({ spendingYear, budgetYear }: { spendingYear?: nu
               ...(budgetYear ? [{ href: `/budget/${budgetYear}`, label: `Budget ${budgetYear}` }] : []),
               ...(spendingYear ? [{ href: `/${spendingYear}`, label: "By year" }] : []),
               { href: "/data", label: "Download data" },
+              { href: "/developers", label: "API" },
               { href: "/methodology", label: "Methodology" },
               { href: "/blog", label: "Blog" },
               { href: "/about", label: "About" },

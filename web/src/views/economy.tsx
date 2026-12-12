@@ -243,7 +243,8 @@ export default async function economyPage(): Promise<Page> {
             Rounded for reading: ringgit figures to the whole RM million (
             {fieldUnit(ds("gdpNominal")?.fields.find((f) => f.name === "gdp")) ?? "RM mil"} in the source), rates to one
             decimal place. The three shares of GDP divide one published figure by another. Each chart links to its
-            dataset on data.gov.my, which publishes every figure unrounded.
+            dataset on data.gov.my, which publishes every figure unrounded, and{" "}
+            <a href="/developers#get_indicators">the API</a> gives them as published.
           </p>
           <div className="table-scroll mt-8">
             <table>
