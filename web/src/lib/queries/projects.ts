@@ -201,6 +201,134 @@ export async function getProjectHistories(year: number, vote: string, code: stri
   return printOrder.flatMap((id) => histories.get(id) ?? []);
 }
 
+/**
+ * A MOF budget book's figure for a project, linked to one of its statement rows (budget_project_link). Budget books
+ * print whole ringgit.
+ */
+export interface BookFigure {
+  /** `estimate`: a row of the book's project tables. `dropped`: a row of Lampiran F, a project the book drops. */
+  kind: "estimate" | "dropped";
+  budget_year: number;
+  vote_code: string;
+  code: string;
+  name_ms: string;
+  /** `estimate`: proposed for the budget year, direct and loan-funded. `dropped`: allocated for the year before. */
+  amount_sen: Sen;
+  /** `estimate`: the revised estimate for the year before. Null for `dropped`. */
+  revised_sen: Sen | null;
+  doc_url: string;
+  pdf_page: number;
+  book_page: number;
+  /** The key of the statement row it is linked to. */
+  statement_key: string;
+}
+
+interface RawBookFigure extends Omit<BookFigure, "amount_sen" | "revised_sen"> {
+  amount_sen: string;
+  revised_sen: string | null;
+}
+
+/** Every budget-book figure linked to a row of these histories. */
+export async function getBookFigures(histories: ProjectHistory[]): Promise<BookFigure[]> {
+  const rows = histories.flatMap((h) => h.years);
+  if (rows.length === 0) return [];
+  const keys = new Set(rows.map((r) => r.key));
+  // Filtering on vote and code reaches inside the view; the key then picks the linked row.
+  const found = await sql<RawBookFigure[]>`
+    select l.kind, l.budget_year, l.vote_code, l.code, coalesce(e.name_ms, d.name_ms) as name_ms,
+           coalesce(e.estimate_direct_sen + e.estimate_loan_sen, d.allocation_sen) as amount_sen,
+           e.revised_sen, sd.url as doc_url, coalesce(e.pdf_page, d.pdf_page) as pdf_page,
+           coalesce(e.book_page, d.book_page) as book_page,
+           concat_ws('/', l.fiscal_year, l.vote_code, l.code, l.pdf_page, l.line_no) as statement_key
+    from budget_project_link l
+    join source_document sd on sd.id = l.document_id
+    left join budget_development_project e
+      on l.kind = 'estimate' and (e.document_id, e.vote_code, e.code::text) = (l.document_id, l.vote_code, l.code)
+    left join budget_dropped_project d
+      on l.kind = 'dropped' and (d.document_id, d.vote_code, d.code::text) = (l.document_id, l.vote_code, l.code)
+    where l.vote_code in ${sql([...new Set(rows.map((r) => r.vote_code))])}
+      and l.code in ${sql([...new Set(rows.map((r) => r.code))])}
+    order by l.budget_year, l.kind, l.vote_code, l.code
+  `;
+  return found
+    .filter((f) => keys.has(f.statement_key))
+    .map((f) => ({
+      ...f,
+      amount_sen: parseSen(f.amount_sen),
+      revised_sen: f.revised_sen === null ? null : parseSen(f.revised_sen),
+    }));
+}
+
+/** One fiscal year of a project as the budget books planned it and the statement recorded it. */
+export interface BudgetedYear {
+  fiscal_year: number;
+  /** Budget `fiscal_year`'s proposal; empty when that book is not loaded or does not print the project. */
+  proposed: BookFigure[];
+  /** Budget `fiscal_year + 1`'s revised estimate. */
+  revised: BookFigure[];
+  /** Budget `fiscal_year + 1` drops the project (Lampiran F), with what it had allocated. */
+  dropped: BookFigure[];
+  /** The statement's rows for the year; null when no statement for the year is loaded yet. */
+  spent: ProjectYear[] | null;
+}
+
+/**
+ * A history's budget-book figures by fiscal year, beside what the statement printed as spent, for every year a book
+ * speaks about. Oldest first. `statementYears` are the fiscal years with a statement loaded.
+ */
+export function budgetedYears(
+  history: ProjectHistory,
+  figures: BookFigure[],
+  statementYears: number[],
+): BudgetedYear[] {
+  const keys = new Set(history.years.map((y) => y.key));
+  const mine = figures.filter((f) => keys.has(f.statement_key));
+  const years = new Map<number, BudgetedYear>();
+  const at = (fiscal_year: number): BudgetedYear => {
+    let year = years.get(fiscal_year);
+    if (!year) {
+      const spent = statementYears.includes(fiscal_year)
+        ? history.years.filter((y) => y.fiscal_year === fiscal_year)
+        : null;
+      year = { fiscal_year, proposed: [], revised: [], dropped: [], spent };
+      years.set(fiscal_year, year);
+    }
+    return year;
+  };
+  for (const f of mine) {
+    if (f.kind === "dropped") {
+      at(f.budget_year - 1).dropped.push(f);
+      // The year the project was not to continue, to show what was spent on it all the same.
+      at(f.budget_year);
+    } else {
+      at(f.budget_year).proposed.push(f);
+      // A book prints zero in its revised column both for a project new in the budget year and for one cut to
+      // nothing, so zero is not shown as a revision.
+      if (f.revised_sen !== null && f.revised_sen > 0) at(f.budget_year - 1).revised.push(f);
+    }
+  }
+  return [...years.values()].sort((a, b) => a.fiscal_year - b.fiscal_year);
+}
+
+/** A budget dropped the project, yet the statement for the next year prints money spent on it. */
+export interface SpentAfterDropping {
+  dropped: BookFigure;
+  spent: ProjectYear[];
+  spent_sen: Sen;
+}
+
+export function spentAfterDropping(years: BudgetedYear[]): SpentAfterDropping[] {
+  return years.flatMap((y) =>
+    y.dropped.flatMap((dropped) => {
+      // Budget Y + 1 drops a project of year Y; spending is checked in Y + 1, the year it was not to continue.
+      const next = years.find((n) => n.fiscal_year === dropped.budget_year)?.spent;
+      const spent = (next ?? []).filter((r) => r.actual_sen > 0);
+      const spent_sen = spent.reduce((a, r) => a + r.actual_sen, 0) as Sen;
+      return spent_sen > 0 ? [{ dropped, spent, spent_sen }] : [];
+    }),
+  );
+}
+
 /** One project's history in brief, for ranking and counting. */
 export interface ProjectSummary {
   chain_id: string;
