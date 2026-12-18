@@ -1,0 +1,93 @@
+name: Integration
+
+# Parses every source PDF and loads it into Postgres, so a parser or schema change that breaks a
+# reconciled total fails here instead of at the next local ingest. The PDFs are pinned by sha256 in
+# pipeline/src/pipeline/sources.py and state_sources.py, so a cached copy is exactly the published one.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "pipeline/**"
+      - "supabase/migrations/**"
+      - "data/**"
+      - ".github/workflows/integration.yml"
+  schedule:
+    # Weekly: keeps the PDF cache from expiring (GitHub evicts caches unused for 7 days) and
+    # shows when a pinned source can no longer be downloaded.
+    - cron: "17 2 * * 1"
+  workflow_dispatch:
+
+jobs:
+  pipeline-integration:
+    name: Pipeline integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: buildmalaysia_pipeline
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PIPELINE_DATABASE_URL: postgresql://postgres@localhost/buildmalaysia_pipeline
+    defaults:
+      run:
+        # A login shell, so the micromamba environment's pdftotext and tesseract are on PATH.
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v7
+
+      # conda-forge, not apt: Ubuntu's poppler is two years older, and the parsers read pdftotext's layout.
+      - uses: mamba-org/setup-micromamba@v3
+        with:
+          environment-name: pdf-tools
+          create-args: -c conda-forge poppler=26.12.0 tesseract=5.5.5
+          cache-environment: true
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        working-directory: pipeline
+        run: uv sync --frozen
+
+      # The newest saved set of PDFs; the tests download whatever it lacks.
+      - name: Restore source PDFs
+        id: restore
+        uses: actions/cache/restore@v6
+        with:
+          path: data/raw/**/*.pdf
+          key: source-pdfs-${{ github.run_id }}
+          restore-keys: source-pdfs-
+
+      - name: Apply migrations
+        run: for f in supabase/migrations/*.sql; do psql -q -v ON_ERROR_STOP=1 -d buildmalaysia_pipeline -f "$f"; done
+
+      - name: Load ministry lineage
+        working-directory: pipeline
+        run: uv run python -m pipeline load-lineage --database-url "$PIPELINE_DATABASE_URL"
+
+      - name: Run integration tests
+        working-directory: pipeline
+        run: uv run pytest -m integration --durations=10
+
+      # Saved even when a test fails, and only when the set of PDFs changed, so a download is never repeated.
+      - name: Name the PDF set
+        id: pdfs
+        if: always()
+        run: echo "key=source-pdfs-$(find data/raw -name '*.pdf' | sort | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Save source PDFs
+        if: always() && steps.pdfs.outputs.key != steps.restore.outputs.cache-matched-key
+        uses: actions/cache/save@v6
+        with:
+          path: data/raw/**/*.pdf
+          key: ${{ steps.pdfs.outputs.key }}

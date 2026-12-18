@@ -4,6 +4,7 @@ import hashlib
 import shutil
 import ssl
 import subprocess
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -735,6 +736,11 @@ class SourceError(Exception):
     pass
 
 
+DOWNLOAD_ATTEMPTS = 4
+DOWNLOAD_TIMEOUT = 120  # seconds without a byte before an attempt is abandoned
+RETRY_PAUSE_SECONDS = 5  # doubled after each failed attempt
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as f:
@@ -839,12 +845,22 @@ def ensure_pdf(source: Fetchable, raw_dir: Path, intermediate: str | None = None
         context = ssl.create_default_context(cafile=certifi.where())
         if intermediate is not None:
             context.load_verify_locations(cafile=CERTS_DIR / intermediate)
-        try:
-            with urllib.request.urlopen(request, context=context) as response, partial.open("wb") as out:
-                shutil.copyfileobj(response, out)
-        except (urllib.error.URLError, OSError) as error:
-            partial.unlink(missing_ok=True)
-            raise SourceError(f"could not download {source.url}: {error}") from error
+        # MOF's server drops some connections before it answers; a hung read gives up after DOWNLOAD_TIMEOUT.
+        for attempt in range(DOWNLOAD_ATTEMPTS):
+            try:
+                with (
+                    urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT, context=context) as response,
+                    partial.open("wb") as out,
+                ):
+                    shutil.copyfileobj(response, out)
+                break
+            except (urllib.error.URLError, OSError) as error:
+                partial.unlink(missing_ok=True)
+                if attempt == DOWNLOAD_ATTEMPTS - 1:
+                    raise SourceError(
+                        f"could not download {source.url} after {DOWNLOAD_ATTEMPTS} attempts: {error}"
+                    ) from error
+                time.sleep(RETRY_PAUSE_SECONDS * 2**attempt)
         actual = _sha256(partial)
         if actual != source.sha256:
             partial.unlink()
