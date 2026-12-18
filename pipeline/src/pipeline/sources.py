@@ -737,8 +737,11 @@ class SourceError(Exception):
 
 
 DOWNLOAD_ATTEMPTS = 4
-DOWNLOAD_TIMEOUT = 120  # seconds without a byte before an attempt is abandoned
+DOWNLOAD_TIMEOUT = 60  # seconds without a byte before a download is abandoned
 RETRY_PAUSE_SECONDS = 5  # doubled after each failed attempt
+
+# URLs that failed every attempt in this process, so the next caller does not wait for them again.
+_unreachable: dict[str, SourceError] = {}
 
 
 def _sha256(path: Path) -> str:
@@ -831,6 +834,34 @@ BUDGET_SOURCES: dict[int, BudgetSource] = {
 CERTS_DIR = Path(__file__).parent / "certs"
 
 
+def _timed_out(error: BaseException) -> bool:
+    return isinstance(error, TimeoutError) or isinstance(getattr(error, "reason", None), TimeoutError)
+
+
+def _download(url: str, out_path: Path, context: ssl.SSLContext) -> None:
+    """Save `url` to `out_path`. A dropped connection is retried (MOF's server drops some before it answers); a
+    timeout is not, since the attempt already waited DOWNLOAD_TIMEOUT for the server."""
+    if url in _unreachable:
+        raise _unreachable[url]
+    request = urllib.request.Request(url, headers={"User-Agent": "buildmalaysia-pipeline"})
+    for attempt in range(DOWNLOAD_ATTEMPTS):
+        try:
+            with (
+                urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT, context=context) as response,
+                out_path.open("wb") as out,
+            ):
+                shutil.copyfileobj(response, out)
+            return
+        except (urllib.error.URLError, OSError) as error:
+            out_path.unlink(missing_ok=True)
+            if _timed_out(error) or attempt == DOWNLOAD_ATTEMPTS - 1:
+                tries = "1 attempt" if attempt == 0 else f"{attempt + 1} attempts"
+                failure = SourceError(f"could not download {url} after {tries}: {error}")
+                _unreachable[url] = failure
+                raise failure from error
+            time.sleep(RETRY_PAUSE_SECONDS * 2**attempt)
+
+
 def ensure_pdf(source: Fetchable, raw_dir: Path, intermediate: str | None = None) -> Path:
     """Return the local PDF, downloading it if absent. Refuses any file whose hash differs.
 
@@ -840,27 +871,11 @@ def ensure_pdf(source: Fetchable, raw_dir: Path, intermediate: str | None = None
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         partial = path.with_name(path.name + ".part")
-        request = urllib.request.Request(source.url, headers={"User-Agent": "buildmalaysia-pipeline"})
         # certifi's CA bundle: some Python installs (python.org on macOS) ship without one.
         context = ssl.create_default_context(cafile=certifi.where())
         if intermediate is not None:
             context.load_verify_locations(cafile=CERTS_DIR / intermediate)
-        # MOF's server drops some connections before it answers; a hung read gives up after DOWNLOAD_TIMEOUT.
-        for attempt in range(DOWNLOAD_ATTEMPTS):
-            try:
-                with (
-                    urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT, context=context) as response,
-                    partial.open("wb") as out,
-                ):
-                    shutil.copyfileobj(response, out)
-                break
-            except (urllib.error.URLError, OSError) as error:
-                partial.unlink(missing_ok=True)
-                if attempt == DOWNLOAD_ATTEMPTS - 1:
-                    raise SourceError(
-                        f"could not download {source.url} after {DOWNLOAD_ATTEMPTS} attempts: {error}"
-                    ) from error
-                time.sleep(RETRY_PAUSE_SECONDS * 2**attempt)
+        _download(source.url, partial, context)
         actual = _sha256(partial)
         if actual != source.sha256:
             partial.unlink()

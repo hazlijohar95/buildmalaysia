@@ -40,19 +40,24 @@ def test_existing_file_with_wrong_hash_is_refused(tmp_path: Path) -> None:
     assert existing.read_bytes() == b"tampered"
 
 
-def _flaky(served: Path, failures: int, monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Make urlopen fail `failures` times before serving `served`; returns the URLs it was asked for."""
+DROPPED = urllib.error.URLError(ConnectionResetError("Remote end closed connection without response"))
+TIMED_OUT = urllib.error.URLError(TimeoutError("timed out"))
+
+
+def _flaky(served: Path, failures: int, monkeypatch: pytest.MonkeyPatch, error: Exception = DROPPED) -> list[str]:
+    """Make urlopen raise `error` `failures` times before serving `served`; returns the URLs it was asked for."""
     real = urllib.request.urlopen
     asked: list[str] = []
 
     def urlopen(request: urllib.request.Request, **kwargs: object) -> object:
         asked.append(request.full_url)
         if len(asked) <= failures:
-            raise urllib.error.URLError(ConnectionResetError("Remote end closed connection without response"))
+            raise error
         return real(served.as_uri())
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     monkeypatch.setattr(sources, "RETRY_PAUSE_SECONDS", 0)
+    monkeypatch.setattr(sources, "_unreachable", {})
     return asked
 
 
@@ -73,3 +78,12 @@ def test_a_source_still_down_after_every_attempt_names_its_url(tmp_path: Path, m
         ensure_pdf(SOURCE, raw_dir)
     assert len(asked) == DOWNLOAD_ATTEMPTS
     assert list(raw_dir.rglob("*.part")) == []
+
+
+def test_a_timeout_is_not_retried_and_not_waited_for_twice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Melaka's, Perak's and Terengganu's servers do not answer some networks at all; each wait is DOWNLOAD_TIMEOUT.
+    asked = _flaky(tmp_path / "never-served.pdf", DOWNLOAD_ATTEMPTS, monkeypatch, TIMED_OUT)
+    for _ in range(2):
+        with pytest.raises(SourceError, match="after 1 attempt: "):
+            ensure_pdf(SOURCE, tmp_path / "raw")
+    assert asked == [SOURCE.url]

@@ -298,6 +298,27 @@ def load_indicators(database_url: str, raw_dir: Path, snapshot: Path | None) -> 
     return 0
 
 
+def fetch_sources(raw_dir: Path) -> int:
+    """Download every registered source PDF not already under `raw_dir`, each checked against its pinned hash."""
+    failed = 0
+    sources = [
+        *((source, None) for source in SOURCES.values()),
+        *((source, None) for source in BUDGET_SOURCES.values()),
+        *((source, source.intermediate) for source in STATE_SOURCES.values()),
+    ]
+    for source, intermediate in sources:
+        had = (raw_dir / source.raw_path).exists()
+        try:
+            ensure_pdf(source, raw_dir, intermediate)
+        except SourceError as error:
+            failed += 1
+            print(f"FAILED  {source.raw_path}: {error}", file=sys.stderr)
+            continue
+        print(f"{'kept' if had else 'fetched':7} {source.raw_path}")
+    print(f"{len(sources) - failed} of {len(sources)} source PDFs present and hash-checked")
+    return 1 if failed else 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="pipeline")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -341,7 +362,11 @@ def main() -> int:
     ind_cmd.add_argument("--database-url", required=True)
     ind_cmd.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW_DIR)
     ind_cmd.add_argument("--snapshot", type=Path, help="a data/raw/datagovmy/<date> folder; the newest by default")
+    sources_cmd = commands.add_parser("fetch-sources", help="download every registered source PDF and check its hash")
+    sources_cmd.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW_DIR)
     args = parser.parse_args()
+    if args.command == "fetch-sources":
+        return fetch_sources(args.raw_dir)
     if args.command == "ingest-state":
         return ingest_state(args.state, args.year, args.database_url, args.raw_dir)
     if args.command == "load-state-gaps":

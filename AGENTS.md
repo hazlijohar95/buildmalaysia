@@ -89,6 +89,7 @@ uv run python -m pipeline fetch-indicators    # 12 requests to data.gov.my
 uv run python -m pipeline load-indicators --database-url postgresql:///buildmalaysia
 uv run pytest                       # all tests; the integration ones use the PDFs and the buildmalaysia_pipeline db
 uv run pytest -m "not integration"  # unit tests only, as ci.yml runs them
+uv run python -m pipeline fetch-sources  # every registered source PDF, hash-checked; safe to rerun
 
 cd ../web && pnpm install
 pnpm dev       # http://localhost:4321, in the Workers runtime, reading Postgres through the local Hyperdrive binding
@@ -150,7 +151,7 @@ Hyperdrive connects as `web_reader` straight to the database host (IPv6), not th
 
 ## Contributing
 
-`main` is protected: every change lands through a pull request from a short-lived branch, and CI must pass first. CI (`.github/workflows/ci.yml`) runs the web tests, lint, typecheck and Prettier check, and the pipeline's ruff check and unit tests. `.github/workflows/integration.yml` runs the pipeline's integration tests against Postgres on every pull request that touches `pipeline/`, `supabase/migrations/` or `data/`, on `main`, and weekly. It keeps the downloaded source PDFs in the Actions cache (each is hash-checked, so a cached copy is the published one) and saves the set only when it changes. The weekly run keeps the cache from expiring and fails if a pinned source can no longer be downloaded. The deploy does not wait for it: the site's data reaches Supabase only through the publish scripts.
+`main` is protected: every change lands through a pull request from a short-lived branch, and CI must pass first. CI (`.github/workflows/ci.yml`) runs the web tests, lint, typecheck and Prettier check, and the pipeline's ruff check and unit tests. `.github/workflows/integration.yml` runs the pipeline's integration tests against Postgres on every pull request that touches `pipeline/`, `supabase/migrations/` or `data/`, on `main`, and weekly. `python -m pipeline fetch-sources` downloads every registered source PDF first and names any its publisher did not serve. The job keeps the PDFs in the Actions cache (each is hash-checked, so a cached copy is the published one) and saves the set only when it changes. The weekly run keeps the cache from expiring and fails if a pinned source can no longer be downloaded. The deploy does not wait for it: the site's data reaches Supabase only through the publish scripts.
 
 - Web: `pnpm test`, `pnpm lint`, `pnpm typecheck`, `pnpm format` (Prettier, 120 columns).
 - Pipeline: `uv run pytest`, `uvx ruff@0.17.3 check .`, `uvx ruff@0.17.3 format .`.

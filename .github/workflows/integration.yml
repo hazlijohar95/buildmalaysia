@@ -59,7 +59,7 @@ jobs:
         working-directory: pipeline
         run: uv sync --frozen
 
-      # The newest saved set of PDFs; the tests download whatever it lacks.
+      # The newest saved set of PDFs.
       - name: Restore source PDFs
         id: restore
         uses: actions/cache/restore@v6
@@ -72,10 +72,18 @@ jobs:
         run: for f in supabase/migrations/*.sql; do psql -q -v ON_ERROR_STOP=1 -d buildmalaysia_pipeline -f "$f"; done
 
       - name: Load ministry lineage
+        id: lineage
         working-directory: pipeline
         run: uv run python -m pipeline load-lineage --database-url "$PIPELINE_DATABASE_URL"
 
+      # Downloads what the cache lacks and names any source its publisher did not serve. The tests still run, so
+      # they report on every PDF that is present.
+      - name: Fetch missing source PDFs
+        working-directory: pipeline
+        run: uv run python -m pipeline fetch-sources
+
       - name: Run integration tests
+        if: ${{ !cancelled() && steps.lineage.outcome == 'success' }}
         working-directory: pipeline
         run: uv run pytest -m integration --durations=10
 
