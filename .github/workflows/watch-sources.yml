@@ -1,0 +1,59 @@
+name: Watch sources
+
+# Weekly: is the next statement or budget book published, and is every pinned source still served as pinned?
+# Findings go to one open issue labelled "sources", which is created when there is none and commented on only
+# when the findings change. Nothing is downloaded (pipeline/src/pipeline/watch.py).
+
+on:
+  schedule:
+    - cron: "41 1 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    name: Watch sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        working-directory: pipeline
+        run: uv sync --frozen
+
+      # The local copies the integration workflow keeps, to compare sizes. Without them only new and vanished
+      # documents are checked.
+      - name: Restore source PDFs
+        uses: actions/cache/restore@v6
+        with:
+          path: data/raw/**/*.pdf
+          key: source-pdfs-${{ github.run_id }}
+          restore-keys: source-pdfs-
+
+      - name: Watch
+        working-directory: pipeline
+        run: uv run python -m pipeline watch-sources --report "$RUNNER_TEMP/findings.md"
+
+      - name: Report findings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          findings="$RUNNER_TEMP/findings.md"
+          [ -s "$findings" ] || { echo "Nothing to report."; exit 0; }
+          gh label create sources --color 0e8a16 --description "Source documents to register or re-pin" 2>/dev/null || true
+          issue=$(gh issue list --label sources --state open --limit 1 --json number --jq '.[0].number // empty')
+          if [ -z "$issue" ]; then
+            gh issue create --title "Source documents changed" --label sources --body-file "$findings"
+            exit 0
+          fi
+          last=$(gh issue view "$issue" --json body,comments --jq '(.comments | last | .body) // .body')
+          if [ "$last" = "$(cat "$findings")" ]; then echo "Issue #$issue already says this."; exit 0; fi
+          gh issue comment "$issue" --body-file "$findings"
