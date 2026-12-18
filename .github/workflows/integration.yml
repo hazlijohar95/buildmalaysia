@@ -37,6 +37,8 @@ jobs:
       PGHOST: localhost
       PGUSER: postgres
       PIPELINE_DATABASE_URL: postgresql://postgres@localhost/buildmalaysia_pipeline
+      # Hash-checked copies for the sources whose publishers do not answer GitHub's runners (scripts/mirror-sources.sh).
+      PIPELINE_SOURCE_MIRROR: ${{ vars.PIPELINE_SOURCE_MIRROR }}
     defaults:
       run:
         # A login shell, so the micromamba environment's pdftotext and tesseract are on PATH.

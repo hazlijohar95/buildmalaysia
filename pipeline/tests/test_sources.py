@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from pipeline import sources
-from pipeline.sources import DOWNLOAD_ATTEMPTS, SOURCES, SourceError, ensure_pdf
+from pipeline.sources import DOWNLOAD_ATTEMPTS, MIRROR_ENV, SOURCES, SourceError, ensure_pdf
 
 SOURCE = SOURCES[2025]
 
@@ -87,3 +87,28 @@ def test_a_timeout_is_not_retried_and_not_waited_for_twice(tmp_path: Path, monke
         with pytest.raises(SourceError, match="after 1 attempt: "):
             ensure_pdf(SOURCE, tmp_path / "raw")
     assert asked == [SOURCE.url]
+
+
+def test_a_source_its_publisher_does_not_serve_comes_from_the_mirror(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = b"stand-in document"
+    digest = hashlib.sha256(body).hexdigest()
+    mirror = tmp_path / "mirror"
+    mirror.mkdir()
+    (mirror / f"{digest}.pdf").write_bytes(body)
+    asked = _flaky(mirror / f"{digest}.pdf", 1, monkeypatch, TIMED_OUT)
+    monkeypatch.setenv(MIRROR_ENV, mirror.as_uri())
+    path = ensure_pdf(replace(SOURCE, sha256=digest), tmp_path / "raw")
+    assert path.read_bytes() == body
+    assert asked == [SOURCE.url, f"{mirror.as_uri()}/{digest}.pdf"]
+
+
+def test_a_mirrored_file_with_the_wrong_hash_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    mirror = tmp_path / "mirror"
+    mirror.mkdir()
+    (mirror / f"{SOURCE.sha256}.pdf").write_bytes(b"not the statement")
+    _flaky(mirror / f"{SOURCE.sha256}.pdf", 1, monkeypatch, TIMED_OUT)
+    monkeypatch.setenv(MIRROR_ENV, mirror.as_uri())
+    with pytest.raises(SourceError, match=f"downloaded {mirror.as_uri()}/{SOURCE.sha256}.pdf has sha256"):
+        ensure_pdf(SOURCE, tmp_path / "raw")

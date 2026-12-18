@@ -1,6 +1,7 @@
 """Source documents: where each comes from, its pinned hash, and reading its pages."""
 
 import hashlib
+import os
 import shutil
 import ssl
 import subprocess
@@ -740,6 +741,11 @@ DOWNLOAD_ATTEMPTS = 4
 DOWNLOAD_TIMEOUT = 60  # seconds without a byte before a download is abandoned
 RETRY_PAUSE_SECONDS = 5  # doubled after each failed attempt
 
+# Where to look for a source its publisher does not serve: a base URL holding each PDF as <sha256>.pdf, such as a
+# GitHub release. Three state treasuries do not answer from outside Malaysia, CI's runners included. Tried only after
+# the publisher fails, and the file is checked against the same pinned hash.
+MIRROR_ENV = "PIPELINE_SOURCE_MIRROR"
+
 # URLs that failed every attempt in this process, so the next caller does not wait for them again.
 _unreachable: dict[str, SourceError] = {}
 
@@ -875,11 +881,19 @@ def ensure_pdf(source: Fetchable, raw_dir: Path, intermediate: str | None = None
         context = ssl.create_default_context(cafile=certifi.where())
         if intermediate is not None:
             context.load_verify_locations(cafile=CERTS_DIR / intermediate)
-        _download(source.url, partial, context)
+        url = source.url
+        try:
+            _download(url, partial, context)
+        except SourceError:
+            mirror = os.environ.get(MIRROR_ENV)
+            if not mirror:
+                raise
+            url = f"{mirror.rstrip('/')}/{source.sha256}.pdf"
+            _download(url, partial, ssl.create_default_context(cafile=certifi.where()))
         actual = _sha256(partial)
         if actual != source.sha256:
             partial.unlink()
-            raise SourceError(f"downloaded {source.url} has sha256 {actual}, expected {source.sha256}")
+            raise SourceError(f"downloaded {url} has sha256 {actual}, expected {source.sha256}")
         partial.rename(path)
         return path
     actual = _sha256(path)
