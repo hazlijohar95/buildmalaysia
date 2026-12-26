@@ -52,8 +52,8 @@ five times).
 
 MyProcurement prints names, not SSM numbers. A company's key is `regexp_replace(upper(name), '[^A-Z0-9]+', '', 'g')`
 (`supplierKey` in TypeScript), merging about 32,100 printed names into about 30,900. The slug is the lower-cased name with
-runs of other characters as hyphens; its words become an `ILIKE '%w1%w2%'` pattern so the supplier trigram index narrows
-the scan before the exact key match. No migration is needed.
+runs of other characters as hyphens. The database keeps each award's key in `procurement_award.supplier_key`, a generated
+column with an index, so spellings that space a name differently (`AD ENTERPRISE`, `A.D. ENTERPRISE`) share one record.
 
 ## Not measurable from MyProcurement
 
@@ -73,7 +73,7 @@ third waits on the database. The skeleton shows only while nothing follows it, a
 flashes it. A deferred part that fails renders a notice in place and marks the page uncacheable (`Streamed`).
 
 - Contract page: the record (one primary-key lookup) streams first; the reading, charts and full record follow.
-- Company page: the name (trigram index) streams first; 404 is decided on it, before streaming starts.
+- Company page: the name (index on `supplier_key`) streams first; 404 is decided on it, before streaming starts.
 - `getLimitReading` (the base rate and the bunching chart) scans every quotation, seconds when cold on the hosted
   database. It is the same for every reader, so `sharedFor` keeps it for an hour per isolate, the same as the page
   cache.
