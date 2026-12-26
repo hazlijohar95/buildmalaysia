@@ -11,6 +11,7 @@ function pickStatus(sent: string | null, confirmed: string | null, error: string
   if (confirmed) return "confirmed";
   if (error === "invalid") return "invalid";
   if (error === "busy") return "busy";
+  if (error === "check") return "check";
   if (error === "unavailable") return "unavailable";
   if (error === "retry") return "retry";
   return null;

@@ -5,10 +5,12 @@ import type { SubscribeEnv } from "@/lib/subscribe/env";
 import { confirm, subscribe } from "@/lib/subscribe/handlers";
 
 const SECRET = "test-secret-for-subscribe";
+const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
 const ENV: SubscribeEnv = {
   resendApiKey: "re_test_key",
   subscribeSecret: SECRET,
+  turnstileSecret: "turnstile_test_secret",
   alertList: { segmentId: "seg_test_123", topicId: "topic_test_456" },
   subscribeLimiter: undefined,
 };
@@ -96,6 +98,7 @@ describe("email validation", () => {
 describe("POST /api/subscribe", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   async function callPost(fields: Record<string, string>, env: SubscribeEnv = ENV) {
@@ -109,17 +112,31 @@ describe("POST /api/subscribe", () => {
     );
   }
 
-  it("redirects to ?sent=1 on success and calls Resend /emails", async () => {
-    const mockFetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: "abc" }), { status: 200 }));
+  /** Answers Turnstile's siteverify with `turnstile` and Resend with `resend`, and records the calls. */
+  function stubFetch({ turnstile = { success: true } as unknown, resendStatus = 200 } = {}) {
+    const mockFetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async (url) =>
+      url === SITEVERIFY ? Response.json(turnstile) : Response.json({ id: "abc" }, { status: resendStatus }),
+    );
     vi.stubGlobal("fetch", mockFetch);
+    return mockFetch;
+  }
 
-    const res = await callPost({ email: "user@example.com", _honey: "" });
+  const SIGN_UP = { email: "user@example.com", _honey: "", "cf-turnstile-response": "token" };
+
+  it("checks the Turnstile token, then emails the link and redirects to ?sent=1", async () => {
+    const mockFetch = stubFetch();
+
+    const res = await callPost(SIGN_UP);
 
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/subscribe?sent=1");
-    expect(mockFetch).toHaveBeenCalledOnce();
+    expect(mockFetch).toHaveBeenCalledTimes(2);
 
-    const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+    const [verifyUrl, verifyInit] = mockFetch.mock.calls[0];
+    expect(verifyUrl).toBe(SITEVERIFY);
+    expect(String(verifyInit.body)).toBe("secret=turnstile_test_secret&response=token");
+
+    const [url, init] = mockFetch.mock.calls[1];
     expect(url).toBe("https://api.resend.com/emails");
     const reqHeaders = init.headers as Record<string, string>;
     expect(reqHeaders["Authorization"]).toBe("Bearer re_test_key");
@@ -131,12 +148,11 @@ describe("POST /api/subscribe", () => {
   });
 
   it("normalizes email before sending", async () => {
-    const mockFetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: "abc" }), { status: 200 }));
-    vi.stubGlobal("fetch", mockFetch);
+    const mockFetch = stubFetch();
 
-    await callPost({ email: "  User@EXAMPLE.COM  ", _honey: "" });
+    await callPost({ ...SIGN_UP, email: "  User@EXAMPLE.COM  " });
 
-    const body = JSON.parse((mockFetch.mock.calls[0] as [string, RequestInit])[1].body as string);
+    const body = JSON.parse(mockFetch.mock.calls[1][1].body as string);
     expect(body.to).toEqual(["user@example.com"]);
   });
 
@@ -161,9 +177,38 @@ describe("POST /api/subscribe", () => {
     expect(res.headers.get("location")).toBe("/subscribe?error=unavailable");
   });
 
+  it("says sign-up is unavailable when TURNSTILE_SECRET_KEY is missing", async () => {
+    const res = await callPost(SIGN_UP, { ...ENV, turnstileSecret: undefined });
+    expect(res.headers.get("location")).toBe("/subscribe?error=unavailable");
+  });
+
+  it("sends nothing for a form posted without a Turnstile token", async () => {
+    const mockFetch = stubFetch();
+    const res = await callPost({ email: "stranger@example.com", _honey: "" });
+    expect(res.headers.get("location")).toBe("/subscribe?error=check");
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing when Turnstile refuses the token", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const mockFetch = stubFetch({ turnstile: { success: false, "error-codes": ["timeout-or-duplicate"] } });
+    const res = await callPost(SIGN_UP);
+    expect(res.headers.get("location")).toBe("/subscribe?error=check");
+    expect(mockFetch.mock.calls.map(([url]) => url)).toEqual([SITEVERIFY]);
+  });
+
+  it("sends nothing when Turnstile can't be reached", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const mockFetch = vi.fn().mockRejectedValue(new Error("network"));
+    vi.stubGlobal("fetch", mockFetch);
+    const res = await callPost(SIGN_UP);
+    expect(res.headers.get("location")).toBe("/subscribe?error=check");
+    expect(mockFetch).toHaveBeenCalledOnce();
+  });
+
   it("redirects to ?error=retry on a Resend 500", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("Internal Server Error", { status: 500 })));
-    const res = await callPost({ email: "user@example.com", _honey: "" });
+    stubFetch({ resendStatus: 500 });
+    const res = await callPost(SIGN_UP);
     expect(res.headers.get("location")).toBe("/subscribe?error=retry");
   });
 });

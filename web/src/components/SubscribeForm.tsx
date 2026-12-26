@@ -1,3 +1,4 @@
+import { env } from "cloudflare:workers";
 import { kicker } from "@/components/Boxed";
 import { cn } from "@/lib/cn";
 
@@ -5,7 +6,7 @@ import { cn } from "@/lib/cn";
 export function SubscribeForm({ tone, invalid = false }: { tone: "dark" | "light"; invalid?: boolean }) {
   const dark = tone === "dark";
   return (
-    // data-subscribe: SUBSCRIBE_SCRIPT disables the button once the form posts.
+    // data-subscribe: MainLayout/subscribe.ts runs the Turnstile check in the data-turnstile box, then posts the form.
     <form method="post" action="/api/subscribe" data-subscribe className="@container max-w-md">
       <p className={cn("mb-4 text-sm", dark ? "text-charcoal-200" : "text-charcoal-800")}>
         One email when new figures are loaded: a new budget book or audited statement. Nothing else.
@@ -44,6 +45,10 @@ export function SubscribeForm({ tone, invalid = false }: { tone: "dark" | "light
           Get alerts
         </button>
       </div>
+      <div data-turnstile={env.TURNSTILE_SITE_KEY} data-theme={tone} className="mt-3 empty:hidden" />
+      <noscript>
+        <p className="mt-3 text-sm">Signing up needs JavaScript, to check that you are not a bot.</p>
+      </noscript>
       {/* Bots fill every field; the API drops a sign-up that fills this one. */}
       <div aria-hidden="true" style={{ position: "absolute", width: 0, height: 0, overflow: "hidden" }}>
         <label>
@@ -54,9 +59,3 @@ export function SubscribeForm({ tone, invalid = false }: { tone: "dark" | "light
     </form>
   );
 }
-
-/**
- * Disables a sign-up form's button once it posts, so a second click cannot send a second confirmation email.
- * Going back can restore the page from the back/forward cache with the button still disabled, so that re-enables it.
- */
-export const SUBSCRIBE_SCRIPT = `document.addEventListener("submit",function(e){var f=e.target;if(!(f instanceof HTMLFormElement)||!f.hasAttribute("data-subscribe"))return;var b=f.querySelector("button[type=submit]");if(b){b.disabled=true;b.textContent="Sending…"}});addEventListener("pageshow",function(e){if(!e.persisted)return;document.querySelectorAll("form[data-subscribe] button[type=submit]").forEach(function(b){b.disabled=false;b.textContent="Get alerts"})})`;
