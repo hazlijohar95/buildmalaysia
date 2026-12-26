@@ -96,6 +96,10 @@ pnpm dev       # http://localhost:4321, in the Workers runtime, reading Postgres
 
 `wrangler.jsonc` points local runs at `postgres:postgres@127.0.0.1/buildmalaysia`. If your database belongs to another role, set `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE`, for example `postgresql://$USER:local@127.0.0.1:5432/buildmalaysia`; the string needs a password even when Postgres ignores it.
 
+## Watching the sources
+
+`.github/workflows/watch-sources.yml` runs `python -m pipeline watch-sources` every Monday. It asks each publisher for the first bytes of the next JANM statement and MOF budget book under the names they have used so far, and of every registered source, comparing each file's size with the cached copy. A new document, a pinned one served at another size (replaced, so its hash no longer matches) or one no longer served as a PDF is written to the open issue labelled `sources`. A server that does not answer is listed but is not a finding. A renamed new document is missed, never invented.
+
 ## Adding a reshuffle
 
 When a new statement or budget book prints a vote the lineage does not cover, `ingest` and `ingest-budget` stop and list the rows that need a decision, for example `mof 2028 B.33 'KEMENTERIAN X': no vote_holder`. Fix the files in `data/lineage/`, rerun `load-lineage`, then the ingest. Research so far is in [`specs/ministry-lineage.md`](specs/ministry-lineage.md).

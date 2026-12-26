@@ -38,6 +38,7 @@ from pipeline.state import StateParseError
 from pipeline.state_load import StateReconciliationError, load_gaps, load_state, parse_state
 from pipeline.state_sources import STATE_GAPS, STATE_SOURCES
 from pipeline.tax_schedule import ScheduleError, write_schedule
+from pipeline.watch import watch
 from pipeline.year import parse_year
 
 
@@ -298,6 +299,16 @@ def load_indicators(database_url: str, raw_dir: Path, snapshot: Path | None) -> 
     return 0
 
 
+def watch_sources(raw_dir: Path, report_path: Path | None) -> int:
+    """Report new, replaced and vanished sources; with `report_path`, also write the findings there as Markdown."""
+    report = watch(raw_dir)
+    text = report.markdown()
+    print(text or "every registered source is served as pinned, and no new document was found")
+    if report_path is not None:
+        report_path.write_text(text if report.findings() else "")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="pipeline")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -341,7 +352,12 @@ def main() -> int:
     ind_cmd.add_argument("--database-url", required=True)
     ind_cmd.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW_DIR)
     ind_cmd.add_argument("--snapshot", type=Path, help="a data/raw/datagovmy/<date> folder; the newest by default")
+    watch_cmd = commands.add_parser("watch-sources", help="look for new, replaced and vanished source documents")
+    watch_cmd.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW_DIR, help="local copies, to compare sizes")
+    watch_cmd.add_argument("--report", type=Path, help="write the findings here as Markdown; empty when there are none")
     args = parser.parse_args()
+    if args.command == "watch-sources":
+        return watch_sources(args.raw_dir, args.report)
     if args.command == "ingest-state":
         return ingest_state(args.state, args.year, args.database_url, args.raw_dir)
     if args.command == "load-state-gaps":
