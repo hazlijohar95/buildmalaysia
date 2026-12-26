@@ -41,10 +41,10 @@ export function supplierHref(name: string): string | null {
   return slug ? `/contracts/company/${slug}` : null;
 }
 
-/** A slug's company key and the words of its name, which narrow the search through the supplier name index. */
-export function parseSupplierSlug(slug: string): { key: string; words: string[] } | null {
+/** A slug's company key, or null when it is not a slug. */
+export function parseSupplierSlug(slug: string): { key: string } | null {
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || slug.length > 200) return null;
-  return { key: supplierKey(slug), words: slug.split("-") };
+  return { key: supplierKey(slug) };
 }
 
 // MyProcurement spells some ministries more than one way. Each variant here is filed under the one name it maps to,

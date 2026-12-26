@@ -5,7 +5,6 @@ import sql, { sharedFor } from "@/lib/db";
 import { parseSen, type Sen } from "@/lib/money";
 import { parseSupplierSlug, type ContractKind } from "@/lib/contracts";
 import { NEAR_LIMIT_SHARE, QUOTATION_LIMITS, type ProcurementClass } from "@/lib/contract-checks";
-import { awardKey } from "@/lib/queries/contract";
 
 const space = (parts: ReturnType<typeof sql>[]) => parts.slice(1).reduce((all, p) => sql`${all} ${p}`, parts[0]);
 
@@ -59,13 +58,13 @@ export const getLimitReading = sharedFor(60 * 60 * 1000, async (): Promise<Limit
 });
 
 /** A company's names as MyProcurement prints them: enough for its page's heading, and empty for an unknown slug.
- * The trigram index answers it in milliseconds, so the page can stream its heading while the record loads. */
+ * The index on supplier_key answers it in milliseconds, so the page can stream its heading while the record loads. */
 export async function getSupplierNames(slug: string): Promise<string[]> {
   const parsed = parseSupplierSlug(slug);
   if (!parsed) return [];
   const rows = await sql<{ supplier: string }[]>`
     select distinct a.supplier from procurement_award a
-    where a.supplier ilike ${`%${parsed.words.join("%")}%`} and ${awardKey()} = ${parsed.key}
+    where a.supplier_key = ${parsed.key}
     order by 1
   `;
   return rows.map((r) => r.supplier);
@@ -130,7 +129,7 @@ export async function getSupplier(slug: string): Promise<SupplierRecord | null> 
       select n.kind, n.id, n.title, n.ministry, n.agency, n.dated, n.criterion, a.supplier, a.amount_sen,
              ${nearLimitTest()} as near_limit
       from procurement_award a join procurement_notice n on n.kind = a.kind and n.id = a.notice_id
-      where a.supplier ilike ${`%${parsed.words.join("%")}%`} and ${awardKey()} = ${parsed.key}
+      where a.supplier_key = ${parsed.key}
     ),
     bounds as (select min(dated) as first, max(dated) as last from mine),
     buyers as (

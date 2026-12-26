@@ -1,15 +1,13 @@
 // What a contract's page reads besides the contract itself: where it sits among its ministry's contracts that year,
 // its buyer's market, other quotations near it to the same company, and the winner's record. Each read is scoped by
-// an index (ministry, agency, supplier name) so a page costs a handful of small queries.
+// an index (method and category, ministry, agency, supplier key) so a page costs a handful of small queries.
 import sql from "@/lib/db";
 import { parseSen, type Sen } from "@/lib/money";
 import {
   contractColumns,
   KINDS,
   ministrySpellings,
-  parseSupplierSlug,
   supplierKey,
-  supplierSlug,
   toContract,
   type Contract,
   type ContractRow,
@@ -22,15 +20,6 @@ import {
   quotationLimit,
   yearsBefore,
 } from "@/lib/contract-checks";
-
-/** An award's supplier key, as supplierKey() computes it; alias the award `a`. */
-export const awardKey = () => sql`regexp_replace(upper(a.supplier), '[^A-Z0-9]+', '', 'g')`;
-
-/** A trigram-indexed narrowing for a company's name: every word of it, in order. */
-export function supplierPattern(name: string): string {
-  const parsed = parseSupplierSlug(supplierSlug(name));
-  return parsed ? `%${parsed.words.join("%")}%` : "%";
-}
 
 export async function getContract(kind: string, id: string): Promise<Contract | null> {
   if (!(kind in KINDS) || !/^[0-9]{1,15}$/.test(id)) return null;
@@ -105,7 +94,7 @@ export async function getContractReading(c: Contract): Promise<ContractReading> 
              (select count(*) from peers)::int as contracts,
              (select sum(total_sen) from peers)::text as total,
              (select coalesce(json_agg(json_build_array(b, n) order by b), '[]')
-              from (select floor(log(total_sen / 100.0) * 4)::int as b, count(*)::int as n from peers group by 1) h
+              from (select floor(log((total_sen / 100.0)::float8) * 4)::int as b, count(*)::int as n from peers group by 1) h
              )::text as histogram
     `,
     sql<{ contracts: number; below: number }[]>`
@@ -121,7 +110,7 @@ export async function getContractReading(c: Contract): Promise<ContractReading> 
         where agency = ${c.agency} and category = ${c.category} and dated > ${marketFrom}::date and dated <= ${c.dated}::date
       ),
       s as (
-        select ${awardKey()} as key, min(a.supplier) as name, coalesce(sum(a.amount_sen), 0) as value,
+        select a.supplier_key as key, min(a.supplier) as name, coalesce(sum(a.amount_sen), 0) as value,
                count(distinct (a.kind, a.notice_id))::int as contracts
         from procurement_award a join m on a.kind = m.kind and a.notice_id = m.id
         group by 1
@@ -141,7 +130,7 @@ export async function getContractReading(c: Contract): Promise<ContractReading> 
           where n.kind = 'quotation' and n.agency = ${c.agency} and n.category = ${c.category}
             and n.dated between ${addDays(c.dated, -SPLIT_WINDOW_DAYS)}::date and ${addDays(c.dated, SPLIT_WINDOW_DAYS)}::date
             and exists (select 1 from procurement_award a where a.kind = n.kind and a.notice_id = n.id
-                        and ${awardKey()} in ${sql(keys)})
+                        and a.supplier_key in ${sql(keys)})
           order by n.dated, n.id
           limit 50
         `
@@ -150,7 +139,7 @@ export async function getContractReading(c: Contract): Promise<ContractReading> 
       ? sql<{ contracts: number; value: string | null; first: string | null }[]>`
           select count(distinct (n.kind, n.id))::int as contracts, sum(a.amount_sen)::text as value, min(n.dated)::text as first
           from procurement_notice n join procurement_award a on a.kind = n.kind and a.notice_id = n.id
-          where n.agency = ${c.agency} and a.supplier ilike ${supplierPattern(lead.supplier)} and ${awardKey()} = ${leadKey}
+          where n.agency = ${c.agency} and a.supplier_key = ${leadKey}
             and not (n.kind = ${c.kind}::procurement_kind and n.id = ${c.id})
         `
       : Promise.resolve([]),
@@ -158,7 +147,7 @@ export async function getContractReading(c: Contract): Promise<ContractReading> 
       ? sql<{ contracts: number; value: string | null }[]>`
           select count(distinct (a.kind, a.notice_id))::int as contracts, sum(a.amount_sen)::text as value
           from procurement_award a
-          where a.supplier ilike ${supplierPattern(lead.supplier)} and ${awardKey()} = ${leadKey}
+          where a.supplier_key = ${leadKey}
         `
       : Promise.resolve([]),
   ]);

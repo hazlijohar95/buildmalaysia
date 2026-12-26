@@ -55,7 +55,7 @@ describe.skipIf(!url)("contract and company queries", () => {
         group by regexp_replace(upper(supplier), '[^A-Z0-9]+', '', 'g') order by count(*) desc limit 1`;
       const slug = supplierSlug(top.supplier);
       const [names, record] = await Promise.all([getSupplierNames(slug), getSupplier(slug)]);
-      expect(names).toEqual([...(record?.names ?? [])].sort());
+      expect([...names].sort()).toEqual([...(record?.names ?? [])].sort());
       return record;
     });
     expect(record).not.toBeNull();
