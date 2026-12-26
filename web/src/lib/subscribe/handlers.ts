@@ -2,6 +2,7 @@ import { isValidEmail, normalizeEmail } from "@/lib/subscribe/email";
 import type { SubscribeEnv } from "@/lib/subscribe/env";
 import { sendConfirmEmail, upsertContact } from "@/lib/subscribe/resend";
 import { createToken, verifyToken } from "@/lib/subscribe/token";
+import { passedTurnstile } from "@/lib/subscribe/turnstile";
 
 function redirect(to: string): Response {
   return new Response(null, { status: 303, headers: { Location: to } });
@@ -9,7 +10,7 @@ function redirect(to: string): Response {
 
 /** POST /api/subscribe: emails a confirmation link. Every outcome redirects back to /subscribe with its status. */
 export async function subscribe(request: Request, env: SubscribeEnv): Promise<Response> {
-  if (!env.resendApiKey || !env.subscribeSecret) {
+  if (!env.resendApiKey || !env.subscribeSecret || !env.turnstileSecret) {
     return redirect("/subscribe?error=unavailable");
   }
 
@@ -33,6 +34,14 @@ export async function subscribe(request: Request, env: SubscribeEnv): Promise<Re
   const rawEmail = body.get("email") ?? "";
   const email = normalizeEmail(rawEmail);
   if (!isValidEmail(email)) return redirect("/subscribe?error=invalid");
+
+  // The form's fields alone are easy to post from a script, which is how bots had us email strangers.
+  const human = await passedTurnstile({
+    token: body.get("cf-turnstile-response") ?? "",
+    secret: env.turnstileSecret,
+    ip: request.headers.get("cf-connecting-ip"),
+  });
+  if (!human) return redirect("/subscribe?error=check");
 
   const token = await createToken(email, env.subscribeSecret);
   const confirmUrl = `https://buildmalaysia.com/subscribe/confirm?token=${encodeURIComponent(token)}`;

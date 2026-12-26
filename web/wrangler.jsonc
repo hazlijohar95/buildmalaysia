@@ -41,11 +41,13 @@
   "vars": {
     "RESEND_SEGMENT_ID": "14fa098d-760b-48d3-920e-374c78508ee8",
     "RESEND_TOPIC_ID": "990c84d1-4480-4a6e-9043-571d699b8509",
+    // The Turnstile widget on the sign-up form. Local runs override it with a test key (.env.example).
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAHCAJ5UObpk6owx3",
     // The blog admin's address: passkeys and sign-in links are tied to it.
     "EMDASH_SITE_URL": "https://buildmalaysia.com",
   },
   // Set with `wrangler secret put`; listed so `wrangler types` declares them.
-  "secrets": { "required": ["RESEND_API_KEY", "SUBSCRIBE_SECRET"] },
+  "secrets": { "required": ["RESEND_API_KEY", "SUBSCRIBE_SECRET", "TURNSTILE_SECRET_KEY"] },
   // Sign-ups per client IP: 5 a minute. Counted per Cloudflare location, so approximate.
   "ratelimits": [
     {

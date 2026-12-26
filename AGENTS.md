@@ -128,13 +128,16 @@ Published data reaches readers within about two hours. Hyperdrive caches each qu
 
 Merging to `main` deploys: the `Deploy` job in `.github/workflows/ci.yml` runs `pnpm run deploy` once the checks pass, with a `CLOUDFLARE_API_TOKEN` secret on the `production` environment (Workers Scripts: Edit on the account). The build needs no database, so `pnpm run deploy` also works from any machine with that token.
 
-Email alerts go through Resend, in the same team as other mailing lists. Confirmed subscribers are added to the segment and opted in to the private, opt-out-by-default topic named in `wrangler.jsonc` (`vars`); the sign-up never changes a contact's team-wide unsubscribe flag. Two Worker secrets complete it:
+Email alerts go through Resend, in the same team as other mailing lists. Confirmed subscribers are added to the segment and opted in to the private, opt-out-by-default topic named in `wrangler.jsonc` (`vars`); the sign-up never changes a contact's team-wide unsubscribe flag. Three Worker secrets complete it:
 
 ```bash
 cd web
 npx wrangler secret put RESEND_API_KEY                               # a Resend key with full access (it creates contacts)
 openssl rand -hex 32 | npx wrangler secret put SUBSCRIBE_SECRET      # signs the confirmation links
+npx wrangler secret put TURNSTILE_SECRET_KEY                         # the "Build Malaysia sign-up" Turnstile widget's secret
 ```
+
+The sign-up form runs Cloudflare Turnstile, and `/api/subscribe` sends nothing until Cloudflare confirms the token. In December 2026 a script posted strangers' addresses straight to the API, a few a day, which neither the honeypot nor the rate limit stops. Turnstile's script loads only when a visitor uses the form (`web/src/components/MainLayout/subscribe.ts`). Its real keys work only on buildmalaysia.com; local runs use the test keys in `web/.env.example`.
 
 Sign-ups are rate-limited to 5 a minute per IP by the `SUBSCRIBE_LIMITER` binding in `wrangler.jsonc`; no dashboard setup is needed.
 
