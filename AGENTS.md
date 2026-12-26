@@ -113,7 +113,7 @@ The site runs on Cloudflare Workers through Astro's [Cloudflare adapter](https:/
 
 ```bash
 supabase link --project-ref <ref> && supabase db push    # schema
-SUPABASE_DB_URL=<session pooler URL> scripts/publish-db.sh  # data, the lineage tables included, checked row for row
+SUPABASE_DB_URL=<session pooler URL> scripts/publish-db.sh  # data, the lineage tables included, checked row for row; refuses to empty a table that has rows there
 uv run --project pipeline python scripts/publish-procurement.py  # only the procurement tables, through `supabase login`
 uv run --project pipeline python scripts/publish-procurement.py --set bills  # only the bill and Act tables
 uv run --project pipeline python scripts/publish-procurement.py --set states  # only the state finance tables
