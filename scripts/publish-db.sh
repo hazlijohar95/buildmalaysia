@@ -2,6 +2,7 @@
 # Replace the data in the hosted database with the local database's, in one
 # transaction, then check that every table holds the same rows on both sides.
 # The schema must already match: apply migrations first with `supabase db push`.
+# Stops before writing anything when a table is empty locally but not there.
 #
 #   SUPABASE_DB_URL=postgresql://postgres.<ref>:<password>@<pooler-host>:5432/postgres scripts/publish-db.sh
 #
@@ -13,6 +14,21 @@ local_url=${DATABASE_URL:-postgresql:///buildmalaysia}
 remote_url=${SUPABASE_DB_URL:?Set SUPABASE_DB_URL to the Supabase session pooler URL}
 
 tables=$(psql "$local_url" -Atc "select string_agg(format('public.%I', tablename), ', ' order by tablename) from pg_tables where schemaname = 'public'")
+
+# A table that is empty here but not there was never loaded on this machine, and publishing would wipe the hosted rows.
+# `\gexec` runs each statement its query writes: for every empty local table, print the check to run on the hosted one.
+checks=$(psql "$local_url" -At -v ON_ERROR_STOP=1 <<'SQL'
+select format('select %L where not exists (select from public.%I)',
+              format('select %L where exists (select from public.%I);', tablename, tablename), tablename)
+from pg_tables where schemaname = 'public' order by tablename \gexec
+SQL
+)
+wiped=$(psql "$remote_url" -At -v ON_ERROR_STOP=1 <<<"$checks")
+if [ -n "$wiped" ]; then
+  printf '%s\n' "Nothing published. These tables are empty in the local database but hold rows in the hosted one:" \
+    "$wiped" "Load them locally first, or publish single sets with scripts/publish-procurement.py." >&2
+  exit 1
+fi
 
 # Dump to a file first: a dump that fails halfway must never reach the commit.
 dump=$(mktemp)
