@@ -114,6 +114,19 @@ async function MethodologyBody() {
                       their pages instead of choosing one.
                     </p>
 
+                    <p id="budget-projects" className="target:bg-linen-200">
+                      Each project&apos;s page also shows what the MOF budget books proposed and revised for it. A
+                      budget book&apos;s project row, or a row of its Lampiran F (the projects it drops), is matched to
+                      a statement row with the same code in the same vote when each is the only row at that code in its
+                      document and the two names agree once case, spacing and punctuation are ignored, so
+                      &ldquo;Naiktaraf&rdquo; matches &ldquo;Naik Taraf&rdquo; but &ldquo;Institut&rdquo; does not match
+                      &ldquo;Institusi&rdquo;. No figure can confirm the match, because a budget book&apos;s project
+                      actuals are counted differently from the statement&apos;s. A book row is matched to the statement
+                      of its own year or, where that is not yet published, to one of the two years before. About 98% of
+                      Budget 2025&apos;s projects match, 95% of Budget 2026&apos;s and 88% of Budget 2027&apos;s. The
+                      rest appear only on the budget&apos;s vote pages.
+                    </p>
+
                     <p>
                       From 2020 to 2023 the statements also include Lampiran 3,{" "}
                       <em>Penyata Perbelanjaan Kumpulan Wang COVID-19</em>: the COVID-19 Fund&apos;s programmes, each

@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { parseSen } from "@/lib/money";
 import {
+  budgetedYears,
   costRises,
   largestRises,
   projectCounts,
   projectEvents,
   projectHref,
+  spentAfterDropping,
   steepestRises,
+  type BookFigure,
   type ProjectHistory,
   type ProjectSummary,
   type ProjectYear,
@@ -169,5 +172,82 @@ describe("cost rises", () => {
 describe("projectHref", () => {
   it("uses the vote slug, as vote pages do", () => {
     expect(projectHref({ fiscal_year: 2025, vote_code: "P.43", code: "00110" })).toBe("/2025/project/P43/00110");
+  });
+});
+
+describe("budgetedYears", () => {
+  // AKSEM, P.62 03000, as the local database holds it. Budget 2025 drops it from 2024 (Lampiran F, book p.529),
+  // Budget 2026 funds it again, and Budget 2027 drops it from 2026 (book p.574).
+  const BOOK = "https://example.mof.gov.my/budget.pdf";
+  const aksem: ProjectHistory = {
+    chain_id: "2025/P.62/03000/246/41",
+    years: [
+      row("2024/P.62/03000/238/41", { cost: 10300000000, prior: 5841972437, actual: 2259888903, toDate: 8101861340 }),
+      row("2025/P.62/03000/246/41", { cost: 10300000000, prior: 8101861340, actual: 118078514, toDate: 8219939854 }, [
+        "2024/P.62/03000/238/41",
+      ]),
+    ],
+  };
+  function figure(
+    kind: BookFigure["kind"],
+    budget_year: number,
+    amount: number,
+    revised: number | null,
+    statement_key: string,
+  ): BookFigure {
+    return {
+      kind,
+      budget_year,
+      vote_code: "P.62",
+      code: "03000",
+      name_ms: "Agensi Kawalan Sempadan Malaysia (AKSEM)",
+      amount_sen: parseSen(amount),
+      revised_sen: revised === null ? null : parseSen(revised),
+      doc_url: BOOK,
+      pdf_page: 500 + budget_year - 2000,
+      book_page: 489 + budget_year - 2000,
+      statement_key,
+    };
+  }
+  const dropped2025 = figure("dropped", 2025, 2000000000, null, "2024/P.62/03000/238/41");
+  const estimate2026 = figure("estimate", 2026, 1400000, 130000000, "2025/P.62/03000/246/41");
+  const dropped2027 = figure("dropped", 2027, 1400000, null, "2025/P.62/03000/246/41");
+  const elsewhere = { ...estimate2026, vote_code: "P.63", statement_key: "2025/P.63/03000/250/2" };
+  const statements = [2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
+  const years = budgetedYears(aksem, [dropped2025, estimate2026, dropped2027, elsewhere], statements);
+  const brief = years.map((y) => ({
+    year: y.fiscal_year,
+    proposed: y.proposed.map((f) => f.budget_year),
+    revised: y.revised.map((f) => f.budget_year),
+    dropped: y.dropped.map((f) => f.budget_year),
+    spent: y.spent?.map((r) => r.actual_sen) ?? null,
+  }));
+
+  it("files each book's figures under the fiscal year they are for, beside the statement's spending", () => {
+    expect(brief).toEqual([
+      { year: 2024, proposed: [], revised: [], dropped: [2025], spent: [2259888903] },
+      { year: 2025, proposed: [], revised: [2026], dropped: [], spent: [118078514] },
+      { year: 2026, proposed: [2026], revised: [], dropped: [2027], spent: null },
+      { year: 2027, proposed: [], revised: [], dropped: [], spent: null },
+    ]);
+  });
+
+  it("finds the spending in the year a budget said the project would not continue", () => {
+    expect(spentAfterDropping(years)).toEqual([
+      { dropped: dropped2025, spent: [aksem.years[1]], spent_sen: 118078514 },
+    ]);
+  });
+
+  it("does not show a zero revised estimate as a revision", () => {
+    const fresh = figure("estimate", 2027, 500000000, 0, "2025/P.62/03000/246/41");
+    expect(budgetedYears(aksem, [fresh], statements).map((y) => [y.fiscal_year, y.revised.length])).toEqual([
+      [2027, 0],
+    ]);
+  });
+
+  it("says a year printed in a loaded statement but not this project is not printed, not unaudited", () => {
+    const later = figure("estimate", 2025, 100, 0, "2024/P.62/03000/238/41");
+    const [y] = budgetedYears({ ...aksem, years: [aksem.years[0]] }, [later], statements);
+    expect(y).toMatchObject({ fiscal_year: 2025, spent: [] });
   });
 });
