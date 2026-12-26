@@ -20,7 +20,7 @@ from pipeline.parse import (
 from pipeline.revenue import parse_revenue
 from pipeline.sources import DEFAULT_RAW_DIR, SOURCES, ensure_pdf, extract_pages
 
-# Parses the FY2016-2019 source PDFs: run locally with the data, not in CI.
+# Parses the FY2016-2019 source PDFs: .github/workflows/integration.yml runs it, not ci.yml.
 pytestmark = pytest.mark.integration
 
 SOURCE = SOURCES[2018]

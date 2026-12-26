@@ -1,9 +1,11 @@
 """Source documents: where each comes from, its pinned hash, and reading its pages."""
 
 import hashlib
+import os
 import shutil
 import ssl
 import subprocess
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -735,6 +737,19 @@ class SourceError(Exception):
     pass
 
 
+DOWNLOAD_ATTEMPTS = 4
+DOWNLOAD_TIMEOUT = 60  # seconds without a byte before a download is abandoned
+RETRY_PAUSE_SECONDS = 5  # doubled after each failed attempt
+
+# Where to look for a source its publisher does not serve: a base URL holding each PDF as <sha256>.pdf, such as a
+# GitHub release. Three state treasuries do not answer from outside Malaysia, CI's runners included. Tried only after
+# the publisher fails, and the file is checked against the same pinned hash.
+MIRROR_ENV = "PIPELINE_SOURCE_MIRROR"
+
+# URLs that failed every attempt in this process, so the next caller does not wait for them again.
+_unreachable: dict[str, SourceError] = {}
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as f:
@@ -825,6 +840,34 @@ BUDGET_SOURCES: dict[int, BudgetSource] = {
 CERTS_DIR = Path(__file__).parent / "certs"
 
 
+def _timed_out(error: BaseException) -> bool:
+    return isinstance(error, TimeoutError) or isinstance(getattr(error, "reason", None), TimeoutError)
+
+
+def _download(url: str, out_path: Path, context: ssl.SSLContext) -> None:
+    """Save `url` to `out_path`. A dropped connection is retried (MOF's server drops some before it answers); a
+    timeout is not, since the attempt already waited DOWNLOAD_TIMEOUT for the server."""
+    if url in _unreachable:
+        raise _unreachable[url]
+    request = urllib.request.Request(url, headers={"User-Agent": "buildmalaysia-pipeline"})
+    for attempt in range(DOWNLOAD_ATTEMPTS):
+        try:
+            with (
+                urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT, context=context) as response,
+                out_path.open("wb") as out,
+            ):
+                shutil.copyfileobj(response, out)
+            return
+        except (urllib.error.URLError, OSError) as error:
+            out_path.unlink(missing_ok=True)
+            if _timed_out(error) or attempt == DOWNLOAD_ATTEMPTS - 1:
+                tries = "1 attempt" if attempt == 0 else f"{attempt + 1} attempts"
+                failure = SourceError(f"could not download {url} after {tries}: {error}")
+                _unreachable[url] = failure
+                raise failure from error
+            time.sleep(RETRY_PAUSE_SECONDS * 2**attempt)
+
+
 def ensure_pdf(source: Fetchable, raw_dir: Path, intermediate: str | None = None) -> Path:
     """Return the local PDF, downloading it if absent. Refuses any file whose hash differs.
 
@@ -834,21 +877,23 @@ def ensure_pdf(source: Fetchable, raw_dir: Path, intermediate: str | None = None
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         partial = path.with_name(path.name + ".part")
-        request = urllib.request.Request(source.url, headers={"User-Agent": "buildmalaysia-pipeline"})
         # certifi's CA bundle: some Python installs (python.org on macOS) ship without one.
         context = ssl.create_default_context(cafile=certifi.where())
         if intermediate is not None:
             context.load_verify_locations(cafile=CERTS_DIR / intermediate)
+        url = source.url
         try:
-            with urllib.request.urlopen(request, context=context) as response, partial.open("wb") as out:
-                shutil.copyfileobj(response, out)
-        except (urllib.error.URLError, OSError) as error:
-            partial.unlink(missing_ok=True)
-            raise SourceError(f"could not download {source.url}: {error}") from error
+            _download(url, partial, context)
+        except SourceError:
+            mirror = os.environ.get(MIRROR_ENV)
+            if not mirror:
+                raise
+            url = f"{mirror.rstrip('/')}/{source.sha256}.pdf"
+            _download(url, partial, ssl.create_default_context(cafile=certifi.where()))
         actual = _sha256(partial)
         if actual != source.sha256:
             partial.unlink()
-            raise SourceError(f"downloaded {source.url} has sha256 {actual}, expected {source.sha256}")
+            raise SourceError(f"downloaded {url} has sha256 {actual}, expected {source.sha256}")
         partial.rename(path)
         return path
     actual = _sha256(path)

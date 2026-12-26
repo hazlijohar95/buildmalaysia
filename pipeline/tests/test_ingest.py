@@ -16,7 +16,7 @@ from pipeline.revenue import parse_revenue
 from pipeline.sources import DEFAULT_RAW_DIR, SOURCES, ensure_pdf, extract_pages, page_count, retrieved_at
 from pipeline.year import parse_year
 
-# Loads the full source PDFs into Postgres: run locally with the data, not in CI.
+# Loads the full source PDFs into Postgres: .github/workflows/integration.yml runs it, not ci.yml.
 pytestmark = pytest.mark.integration
 
 

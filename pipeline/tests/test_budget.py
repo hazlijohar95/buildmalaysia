@@ -25,7 +25,7 @@ from pipeline.sources import (
     retrieved_at,
 )
 
-# Loads the full source PDFs into Postgres: run locally with the data, not in CI.
+# Loads the full source PDFs into Postgres: .github/workflows/integration.yml runs it, not ci.yml.
 pytestmark = pytest.mark.integration
 
 DATABASE_URL = os.environ.get("PIPELINE_DATABASE_URL", "postgresql:///buildmalaysia_pipeline")

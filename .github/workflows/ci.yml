@@ -81,7 +81,7 @@ jobs:
       - name: Lint
         run: uvx ruff@0.17.3 check . && uvx ruff@0.17.3 format --check .
 
-      # The integration tests load the full source PDFs into Postgres; run them locally (see README).
+      # The integration tests load the full source PDFs into Postgres; integration.yml runs them.
       - name: Run unit tests
         run: uv run pytest -m "not integration"
 
